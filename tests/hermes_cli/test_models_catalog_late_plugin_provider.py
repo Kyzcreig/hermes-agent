@@ -37,3 +37,23 @@ def test_late_registered_provider_reaches_picker_catalog(monkeypatch):
     # idempotent: a second sync adds nothing
     assert catalog.sync_plugin_provider_catalog() == 0
     assert sum(1 for p in catalog.CANONICAL_PROVIDERS if p.slug == slug) == 1
+
+
+def test_late_registered_provider_parses_as_provider_model(monkeypatch):
+    import hermes_cli.models_catalog_static as catalog
+    from hermes_cli.models import parse_model_input
+
+    monkeypatch.setattr(catalog, "CANONICAL_PROVIDERS", list(catalog.CANONICAL_PROVIDERS))
+    monkeypatch.setattr(catalog, "_canonical_slugs", set(catalog._canonical_slugs))
+    monkeypatch.setattr(catalog, "_PROVIDER_LABELS", dict(catalog._PROVIDER_LABELS))
+    monkeypatch.setattr("hermes_cli.models.CANONICAL_PROVIDERS", catalog.CANONICAL_PROVIDERS)
+    monkeypatch.setattr("hermes_cli.models._PROVIDER_LABELS", catalog._PROVIDER_LABELS)
+    slug = "zz-late-parse-provider"
+    assert parse_model_input(f"{slug}:some-model", "openrouter") == ("openrouter", f"{slug}:some-model")
+
+    import providers as registry
+    registry.list_providers()
+    monkeypatch.setitem(registry._REGISTRY, slug, _profile(slug))
+    register_provider(_profile(slug))
+
+    assert parse_model_input(f"{slug}:some-model", "openrouter") == (slug, "some-model")

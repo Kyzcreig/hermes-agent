@@ -622,6 +622,18 @@ _PROVIDER_ALIASES = _CatalogAliases((
 ))
 
 
+class _KnownProviderNames:
+    """``_KNOWN_PROVIDER_NAMES``: the provider ids and aliases valid on the left of ``provider:model``.
+    Checked against the tables on each lookup, not copied at import: a plugin admitted later
+    (:func:`_admit_plugin_provider`) counts, and aliases are the bound home's (:class:`_CatalogAliases`)."""
+
+    def __contains__(self, name: object) -> bool:
+        return name in ("openrouter", "custom") or name in _PROVIDER_LABELS or name in _PROVIDER_ALIASES
+
+
+_KNOWN_PROVIDER_NAMES = _KnownProviderNames()
+
+
 # Offline/fresh-install fallback for the model Hermes silently lands on when the user never picked
 # one (GUI onboarding confirm card, empty ``model.default``, provider-set-but-model-missing). The
 # AUTHORITATIVE source is the remote catalog manifest, which labels exactly one entry per provider
