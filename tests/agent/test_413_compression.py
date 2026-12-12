@@ -6,15 +6,14 @@ Verifies that:
 - Preflight compression proactively compresses oversized sessions before API calls
 """
 
-import pytest
-#pytestmark = pytest.mark.skip(reason="Hangs in non-interactive environments")
-
-
-
+import json
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import MagicMock, patch
 
+import httpx
+import openai
+import pytest
 
 from agent.context_compressor import SUMMARY_PREFIX, _DB_PERSISTED_MARKER
 from agent.conversation_compression import COMPACTION_DONE_STATUS, COMPACTION_STATUS
@@ -82,7 +81,7 @@ def _make_413_error(*, use_status_code=True, message="Request entity too large")
     return err
 
 
-def _new_test_agent():
+def _new_test_agent(**kwargs):
     with (
         patch("model_tools.get_tool_definitions", return_value=_make_tool_defs("web_search")),
         patch("model_tools.check_toolset_requirements", return_value={}),
@@ -94,6 +93,7 @@ def _new_test_agent():
             quiet_mode=True,
             skip_context_files=True,
             skip_memory=True,
+            **kwargs,
         )
         a.client = MagicMock()
         a._cached_system_prompt = "You are helpful."
@@ -150,6 +150,64 @@ def test_current_user_turn_is_persisted_before_provider_call(agent):
         == "new message that must survive a crash"
     )
     assert isinstance(persisted_messages[-1]["timestamp"], float)
+
+
+@pytest.mark.parametrize("paste_chars", [4200, 3650], ids=["over-cap", "with-framing"])
+@pytest.mark.parametrize("resume", [False, True], ids=["warm", "resumed"])
+def test_oversize_user_message_does_not_poison_followup(monkeypatch, tmp_path, resume, paste_chars):
+    """A provider byte cap can reject the current ask even with negligible history."""
+    from hermes_state import SessionDB
+
+    store = SessionDB(tmp_path / "state.db")
+    agent = _new_test_agent(session_db=store, model="test/model")
+    cap = 8192
+    paste = "oversize-paste " + "é" * paste_chars
+    framing = b"x" * 1000
+    statuses = []
+    requests = []
+
+    def respond(**kwargs):
+        request = httpx.Request("POST", "http://127.0.0.1/v1/chat/completions")
+        requests.append(kwargs)
+        wire = json.dumps(kwargs, ensure_ascii=False, default=str).encode()
+        if len(framing + wire) > cap:
+            statuses.append(413)
+            body = {"message": f"prompt exceeds agy's verified safe limit of {cap} bytes; retry with another provider or a shorter prompt",
+                    "type": "invalid_request_error", "code": "prompt_too_large"}
+            raise openai.APIStatusError(body["message"], response=httpx.Response(413, request=request), body=body)
+        statuses.append(200)
+        return _mock_response(content="I can answer again.")
+
+    monkeypatch.setattr("agent.turn_context._maybe_title_session_at_turn_start", lambda *a, **k: None)
+    agent.client.chat.completions.create.side_effect = respond
+    prior = agent.run_conversation("Remember the marker: cedar.")
+    rejected = agent.run_conversation(paste, conversation_history=prior["messages"])
+    history = rejected["messages"]
+    if resume:
+        session_id = agent.session_id
+        store.close()
+        store = SessionDB(tmp_path / "state.db")
+        history = store.get_messages_as_conversation(session_id, repair_alternation=True)
+        agent = _new_test_agent(session_db=store, session_id=session_id, model="test/model")
+        agent.client.chat.completions.create.side_effect = respond
+    later = agent.run_conversation("Continue with the marker.", conversation_history=history)
+    saved = store.get_messages_as_conversation(agent.session_id)
+    store.close()
+
+    assert statuses == [200, 413, 200]
+    from session_rules.turns import typed_prompt_content, withheld_prompt_text
+
+    row, = (m for m in saved if withheld_prompt_text(m) is not None)
+    assert withheld_prompt_text(row) == paste
+    assert typed_prompt_content(row["content"], row) == paste
+    assert rejected["failed"] and not rejected.get("compression_exhausted")
+    assert "too large for" in rejected["final_response"]
+    assert "shorter message" in rejected["final_response"]
+    assert "bigger context window" in rejected["final_response"]
+    assert later["completed"] and later["final_response"] == "I can answer again."
+    assert "cedar" in json.dumps(requests[-1]["messages"])
+    assert "oversize-paste" not in json.dumps(requests[-1]["messages"])
+    assert "[Oversized message omitted" in json.dumps(requests[-1]["messages"])
 
 
 class TestHTTP413Compression:

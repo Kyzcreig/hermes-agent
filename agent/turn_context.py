@@ -862,7 +862,12 @@ PRE_LLM_BLOCK_EXIT_REASON = "blocked_by_plugin_pre_llm_call"
 
 
 def _withhold_blocked_prompt(agent: Any, turn_user_msg: dict[str, Any], typed: Any) -> None:
-    """Store a vetoed prompt as the withheld placeholder. ``content`` is what compaction,
+    """Keep a plugin-vetoed prompt in the transcript without replaying it."""
+    withhold_user_prompt(agent, turn_user_msg, typed, PRE_LLM_BLOCK_WITHHELD_PROMPT)
+
+
+def withhold_user_prompt(agent: Any, turn_user_msg: dict[str, Any], typed: Any, placeholder: str) -> None:
+    """Store a rejected prompt as a placeholder. ``content`` is what compaction,
     session_search, memory providers and background review read, so the placeholder is the row's
     content (and the persist override, so no flush restores the typed text); what the user typed is
     kept only in ``display_metadata`` for transcript views. A row another writer materialized first
@@ -877,16 +882,15 @@ def _withhold_blocked_prompt(agent: Any, turn_user_msg: dict[str, Any], typed: A
     content = turn_user_msg.get("content")
     if turn_user_msg.get(COMPRESSED_SUMMARY_METADATA_KEY):
         handoff = flatten_message_text(_handoff_only_content(content)).strip()
-        withheld = f"{handoff}\n\n{PRE_LLM_BLOCK_WITHHELD_PROMPT}" if handoff else PRE_LLM_BLOCK_WITHHELD_PROMPT
+        withheld = f"{handoff}\n\n{placeholder}" if handoff else placeholder
     else:
         typed = _content_with_turn_override(turn_user_msg, content, typed)
-        withheld = _content_with_turn_override(turn_user_msg, content, PRE_LLM_BLOCK_WITHHELD_PROMPT)
+        withheld = _content_with_turn_override(turn_user_msg, content, placeholder)
     metadata = turn_user_msg.get("display_metadata")
     metadata = {**(metadata if isinstance(metadata, dict) else {}), WITHHELD_PROMPT: str(_durable_content(typed) or "")}
-    # The vetoed text never reaches providers: the typed-ask stamp goes from the dict and (a null merges
-    # as a delete) from the row.
+    # Remove the API sidecar and the redundant typed-ask stamp (a null merges as a delete).
     metadata.pop(TYPED_ASK, None)
-    agent._persist_user_message_override = PRE_LLM_BLOCK_WITHHELD_PROMPT
+    agent._persist_user_message_override = placeholder
     with _persist_lock(agent):
         turn_user_msg["content"] = withheld
         turn_user_msg.pop("api_content", None)

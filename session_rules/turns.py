@@ -224,6 +224,7 @@ MODEL_ONLY_DISPLAY_METADATA_KEY = "model_only"
 # that; transcript views render this key instead.
 WITHHELD_PROMPT = "withheld_prompt"
 PRE_LLM_BLOCK_WITHHELD_PROMPT = "[Message withheld: a pre_llm_call policy hook blocked it.]"
+OVERSIZED_USER_PROMPT = "[Oversized message omitted. The original is saved in the transcript.]"
 # The ask of a multimodal turn, kept inside ``display_metadata`` when the turn's injected context is appended
 # to ``content`` as a text part: the stored content is one flattened string, so nothing else can tell the ask
 # from the injection.
@@ -256,6 +257,9 @@ def typed_prompt_content(content: Any, message: Any) -> Any:
     typed = withheld_prompt_text(message)
     if typed is None:
         return content
+    # Choose from the actual placeholder in the stored row, not from the error copy.
+    if isinstance(content, str) and OVERSIZED_USER_PROMPT in content:
+        return content.replace(OVERSIZED_USER_PROMPT, typed, 1)
     if isinstance(content, str):
         return content.replace(PRE_LLM_BLOCK_WITHHELD_PROMPT, typed)
     if isinstance(content, list):
