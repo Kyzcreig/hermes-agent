@@ -201,6 +201,8 @@ def test_oversize_user_message_does_not_poison_followup(monkeypatch, tmp_path, r
     assert withheld_prompt_text(row) == paste
     assert typed_prompt_content(row["content"], row) == paste
     assert rejected["failed"] and not rejected.get("compression_exhausted")
+    assert rejected["failure_reason"] == "oversized_user_message"
+    assert rejected["failure_retryable"] is False
     assert "too large for" in rejected["final_response"]
     assert "shorter message" in rejected["final_response"]
     assert "bigger context window" in rejected["final_response"]

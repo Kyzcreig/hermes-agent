@@ -22,7 +22,7 @@ from persistence.conversation.messages import (
 # Failure codes minted by loop sites that are not provider verdicts (see module docstring).
 SITE_FAILURE_CODES = frozenset({
     "context_overflow", "truncated", "invalid_response", "empty_response", "loop_error",
-    "interpreter_shutdown", "session_busy", "gateway_connection", "host_error",
+    "interpreter_shutdown", "session_busy", "gateway_connection", "host_error", "oversized_user_message",
 })
 
 
@@ -316,6 +316,7 @@ FAILURE_CAUSE_GLOSS: dict[str, str] = {
     ),
     "context_overflow": "{possessive} request grew too large for the model",
     "payload_too_large": "{possessive} request grew too large for the model",
+    "oversized_user_message": "{possessive} message was too large for the model",
 }
 
 
@@ -330,6 +331,11 @@ def failure_cause_gloss(reason: Any, *, subject: str = "it", possessive: str = "
 # Chat copy for the codes in SITE_FAILURE_CODES that a loop site renders itself
 # (``empty_response`` is worded by agent/turn_explainers.py, ``session_busy`` by the lease).
 _FAILURE_CODE_COPY: dict[str, str] = {
+    "oversized_user_message": (
+        "This message is too large for {model}. Send a shorter message or choose a model "
+        "with a bigger context window. The original is saved in your transcript and won't "
+        "be included in later requests."
+    ),
     "context_overflow": (
         "This conversation has grown too long for {model} to read, and Hermes couldn't shrink "
         "it enough automatically. Start a new session with /new (your history is kept), or try "
@@ -357,11 +363,6 @@ _FAILURE_CODE_COPY: dict[str, str] = {
 # One-off outcome strings: deterministic loop exits that are NOT failure codes (the result
 # they ride carries a code from the table above, or none at all).
 _ONE_OFF_COPY: dict[str, str] = {
-    "oversized_user_message": (
-        "This message is too large for {model}. Send a shorter message or choose a model "
-        "with a bigger context window. The original is saved in your transcript and won't "
-        "be included in later requests."
-    ),
     "payload_too_large": (
         "This conversation (including attachments) has grown too large to send to {model}, and "
         "Hermes couldn't shrink it enough automatically. Start a new session with /new (your "

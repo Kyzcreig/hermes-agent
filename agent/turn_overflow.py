@@ -217,7 +217,7 @@ class _Recovery(OverflowVerdict):
         return estimate_request_tokens_rough(self.api_messages, tools=self.agent.tools or None)
 
 
-def reject_oversized_user_prompt(agent, messages, api_messages, current_turn_user_idx, error_msg, *, no_progress=False):
+def _reject_oversized_user_prompt(agent, messages, api_messages, current_turn_user_idx, error_msg, *, no_progress=False):
     """Quarantine a rejected text ask, not old history or a tool result.
 
     A reported byte cap gives a hard bound. At no progress, allow for relay-side
@@ -234,7 +234,9 @@ def reject_oversized_user_prompt(agent, messages, api_messages, current_turn_use
     content = row.get("content")
     if row.get("role") != "user" or not isinstance(content, str):
         return None
-    limit = re.search(r"\blimit of ([1-9][0-9]{0,11})\s+bytes\b", error_msg, re.I)
+    # The bridge also reports a temporary per-call limit when no worker is
+    # available. That is not evidence the user's message cannot fit this route.
+    limit = re.search(r"\bverified safe limit of ([1-9][0-9]{0,11})\s+bytes\b", error_msg, re.I)
     if limit is None:
         return None
     cap = int(limit[1])
@@ -250,16 +252,17 @@ def reject_oversized_user_prompt(agent, messages, api_messages, current_turn_use
     return site_copy("oversized_user_message", model=agent.model)
 
 
-def _recover_payload_too_large(st: _Recovery, _retry: TurnRetryState, *, error_msg: str,
-                               current_turn_user_idx: Any) -> OverflowVerdict:
+def _recover_payload_too_large(
+    st: _Recovery, _retry: TurnRetryState, *, error_msg: str, current_turn_user_idx: Any,
+) -> OverflowVerdict:
     """413: compress and retry. A 413 is a BYTE-size error, so progress is scored in
     payload bytes — never the token estimate, which is deliberately byte-blind to images
     and wedged sessions on "no progress"."""
     from agent.model_metadata import estimate_messages_tokens_rough
 
     agent = st.agent
-    if message := reject_oversized_user_prompt(agent, st.messages, st.api_messages, current_turn_user_idx, error_msg):
-        return st.fail_turn(message, compression_exhausted=False, reason=FailoverReason.payload_too_large.value)
+    if message := _reject_oversized_user_prompt(agent, st.messages, st.api_messages, current_turn_user_idx, error_msg):
+        return st.fail_turn(message, compression_exhausted=False, reason="oversized_user_message")
     exhausted = st.count_attempt(payload_too_large=True)
     if exhausted is not None:
         return exhausted
@@ -306,10 +309,10 @@ def _recover_payload_too_large(st: _Recovery, _retry: TurnRetryState, *, error_m
         return st.done("continue")
 
     if messages is before_compression:
-        if message := reject_oversized_user_prompt(
+        if message := _reject_oversized_user_prompt(
             agent, messages, st.api_messages, current_turn_user_idx, error_msg, no_progress=True,
         ):
-            return st.fail_turn(message, compression_exhausted=False, reason=FailoverReason.payload_too_large.value)
+            return st.fail_turn(message, compression_exhausted=False, reason="oversized_user_message")
     return st.fail_turn(
         site_copy("payload_too_large", model=agent.model),
         notices=("❌ Payload too large and cannot compress further.", _RETRY_HINT),

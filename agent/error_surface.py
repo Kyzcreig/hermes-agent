@@ -42,6 +42,7 @@ _REASON_TO_LAYER = {
     "local_runtime_unavailable": LAYER_ENDPOINT,  # the managed local model server is down
     "truncated": LAYER_PROVIDER, "empty_response": LAYER_PROVIDER, "invalid_response": LAYER_PROVIDER,
     "context_overflow": LAYER_PROVIDER,  # a bigger-window model IS the fix, so Switch provider applies
+    "oversized_user_message": LAYER_PROVIDER,
 }
 
 # Failures between us and the base_url (not a provider verdict); on a
