@@ -205,7 +205,10 @@ def effort_display_label(
     it verbatim, else ``"<level> (sends <clamped> on this route)"`` so a Hermes-internal step such as
     ``ultra`` (#61634) is never presented as a distinct wire level the route does not have."""
     requested = str(effort or "").strip().lower()
-    clamped = clamp_effort(requested, route_supported_efforts(provider, model, api_mode, base_url))
+    from agent.custom_provider_efforts import custom_effort_policy
+    policy = custom_effort_policy(provider, model, base_url) if requested and requested != "none" else None
+    clamped = (clamp_effort(requested, *policy) if policy
+               else clamp_effort(requested, route_supported_efforts(provider, model, api_mode, base_url)))
     return requested if not requested or clamped == requested else f"{requested} (sends {clamped} on this route)"
 
 

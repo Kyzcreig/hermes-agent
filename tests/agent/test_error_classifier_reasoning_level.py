@@ -49,7 +49,14 @@ def test_other_enum_wording_keeps_its_classification(body):
     assert result.reason != FailoverReason.reasoning_mandatory
 
 
-@pytest.mark.parametrize("body", [_OFF_LOW_HIGH_MAX_400, _GROQ_400])
+# Refuseless Kimi K3.1 (t_58a4be06): used to classify format_error and fall back to another provider.
+_DOES_NOT_OFFER_400 = (
+    "Error code: 400 - {'error': {'message': 'This model does not offer reasoning effort medium. "
+    "Use low, high, or max.', 'type': 'invalid_request_error'}}"
+)
+
+
+@pytest.mark.parametrize("body", [_OFF_LOW_HIGH_MAX_400, _GROQ_400, _DOES_NOT_OFFER_400])
 def test_rejected_enabled_level_retries_with_the_route_default(body):
     agent = _WireAgent({"enabled": True, "effort": "medium"})
     assert _wire_reasoning_config(agent) == {"enabled": True, "effort": "medium"}  # the request that 400ed
